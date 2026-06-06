@@ -22,12 +22,19 @@ from pathlib import Path
 
 import yaml
 from dotenv import load_dotenv
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import (BarColumn, MofNCompleteColumn, Progress, SpinnerColumn,
+                           TextColumn, TimeElapsedColumn, TimeRemainingColumn)
+from rich.table import Table
 
 from src import readers, extractor
 from src.models import Contact, CONTACT_FIELDS
 from src import normalizer as N
 from src.templater import render
 from src.sender import Mailer, load_sent, append_log
+
+console = Console()
 
 
 def load_config(path: str) -> dict:
@@ -44,8 +51,14 @@ def cmd_extract(cfg: dict, args) -> int:
 
     files = readers.discover(input_dir)
     if not files:
-        print(f"No supported files in {input_dir}/ (.csv .xlsx .pdf)")
+        console.print(Panel(f"No supported files in [bold]{input_dir}/[/] "
+                            "(.csv .xlsx .pdf)", title="auto-cv · extract",
+                            border_style="red"))
         return 1
+
+    console.print(Panel(f"Reading [bold]{len(files)}[/] file(s) from "
+                        f"[cyan]{input_dir}/[/]", title="auto-cv · extract",
+                        border_style="cyan"))
 
     all_contacts: list[Contact] = []
     for fp in files:
@@ -53,9 +66,10 @@ def cmd_extract(cfg: dict, args) -> int:
             records = readers.read_file(fp)
             found = extractor.extract(records, source_file=fp.name)
             all_contacts.extend(found)
-            print(f"  {fp.name}: {len(found)} contact(s)")
+            console.print(f"  [green]✓[/] {fp.name} "
+                          f"[dim]→ {len(found)} contact(s)[/]", highlight=False)
         except Exception as e:                       # keep going on bad files
-            print(f"  {fp.name}: ERROR {e}", file=sys.stderr)
+            console.print(f"  [red]✗[/] {fp.name} [red]ERROR {e}[/]")
 
     contacts = N.dedupe(all_contacts)
     contacts = [c for c in contacts if N.is_valid_email(c.email)]
@@ -66,9 +80,36 @@ def cmd_extract(cfg: dict, args) -> int:
         for c in contacts:
             w.writerow({k: c.as_row().get(k, "") for k in CONTACT_FIELDS})
 
-    print(f"\n{len(contacts)} unique contact(s) -> {out_path}")
-    print("Review/clean that file, then: python main.py send --dry-run")
+    _print_contacts_table(contacts)
+    dropped = len(all_contacts) - len(contacts)
+    console.print(Panel(
+        f"[bold green]{len(contacts)}[/] unique contact(s) → [cyan]{out_path}[/]"
+        f"   [dim](deduped/dropped: {dropped})[/]\n"
+        "Review/clean that file, then: [bold]python main.py send --dry-run[/]",
+        border_style="green"))
     return 0
+
+
+def _print_contacts_table(contacts: list[Contact]) -> None:
+    if not contacts:
+        return
+    table = Table(title="Extracted contacts", show_lines=False,
+                  header_style="bold magenta")
+    table.add_column("Email", style="cyan", no_wrap=True)
+    table.add_column("Civ.", justify="center")
+    table.add_column("Name")
+    table.add_column("Company")
+    table.add_column("Role")
+    table.add_column("Source", style="dim")
+    preview = contacts[:25]
+    for c in preview:
+        name = c.full_name or "[red]—[/]"
+        table.add_row(c.email, c.civility or "", name, c.company or "",
+                      c.role or "", c.source_file)
+    if len(contacts) > len(preview):
+        table.add_row(f"[dim]… +{len(contacts) - len(preview)} more[/]",
+                      "", "", "", "", "")
+    console.print(table)
 
 
 # --- send ----------------------------------------------------------------
@@ -95,12 +136,13 @@ def _read_reviewed(path: Path) -> list[Contact]:
 def cmd_send(cfg: dict, args) -> int:
     contacts_csv = Path(cfg["paths"]["contacts_csv"])
     if not contacts_csv.exists():
-        print(f"{contacts_csv} not found. Run `extract` first.", file=sys.stderr)
+        console.print(f"[red]{contacts_csv} not found. Run "
+                      "[bold]extract[/] first.[/]")
         return 1
 
     contacts = _read_reviewed(contacts_csv)
     if not contacts:
-        print("No valid contacts to send to.")
+        console.print("[yellow]No valid contacts to send to.[/]")
         return 1
 
     sender = cfg["sender"]
@@ -112,11 +154,19 @@ def cmd_send(cfg: dict, args) -> int:
     queue = [c for c in contacts if c.email not in sent_already]
     skipped = len(contacts) - len(queue)
     limit = int(sending.get("daily_limit", 400))
+    capped = ""
     if len(queue) > limit:
-        print(f"Capping to daily_limit={limit} (queue was {len(queue)}).")
+        capped = f"   [yellow]capped to daily_limit={limit}[/]"
         queue = queue[:limit]
 
-    print(f"To send: {len(queue)}  (already sent, skipped: {skipped})")
+    mode = "DRY RUN (preview only)" if args.dry_run else "SENDING"
+    console.print(Panel(
+        f"[bold]{mode}[/]\n"
+        f"Contacts: [bold]{len(contacts)}[/]   "
+        f"Already sent (skipped): [yellow]{skipped}[/]   "
+        f"To process: [bold green]{len(queue)}[/]{capped}",
+        title="auto-cv · send",
+        border_style="yellow" if args.dry_run else "green"))
 
     if args.dry_run:
         preview_dir = Path(cfg["paths"]["preview_dir"])
@@ -129,8 +179,10 @@ def cmd_send(cfg: dict, args) -> int:
                 f"Attachments: {', '.join(attachments)}\n\n{body}",
                 encoding="utf-8",
             )
-        print(f"DRY RUN: {len(queue)} preview(s) -> {preview_dir}/")
-        print("Inspect them, then run without --dry-run to send.")
+        console.print(f"[green]✓[/] {len(queue)} preview(s) → "
+                      f"[cyan]{preview_dir}/[/]\n"
+                      "Inspect them, then run [bold]without --dry-run[/] to send.",
+                      highlight=False)
         return 0
 
     # Real send
@@ -138,7 +190,7 @@ def cmd_send(cfg: dict, args) -> int:
     smtp = dict(cfg["smtp"])
     smtp["password"] = os.environ.get("SMTP_PASSWORD", "")
     if not smtp["password"]:
-        print("SMTP_PASSWORD not set (see .env.example).", file=sys.stderr)
+        console.print("[red]SMTP_PASSWORD not set (see .env.example).[/]")
         return 1
 
     mailer = Mailer(smtp)
@@ -148,23 +200,44 @@ def cmd_send(cfg: dict, args) -> int:
     Path(log).parent.mkdir(parents=True, exist_ok=True)
 
     ok = fail = 0
-    for i, c in enumerate(queue, 1):
-        subject, body = render(c, template, sender)
-        try:
-            msg = mailer.build(c.email, subject, body,
-                               sender.get("name", ""), sender["email"], attachments)
-            mailer.send(msg, retries=retries)
-            append_log(log, c.email, "sent", subject)
-            ok += 1
-            print(f"  [{i}/{len(queue)}] sent -> {c.email}")
-        except Exception as e:
-            append_log(log, c.email, "failed", str(e))
-            fail += 1
-            print(f"  [{i}/{len(queue)}] FAILED -> {c.email}: {e}", file=sys.stderr)
-        if i < len(queue):
-            time.sleep(delay)
+    progress = Progress(
+        SpinnerColumn(),
+        TextColumn("[bold blue]Sending"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        TextColumn("• elapsed"),
+        TimeElapsedColumn(),
+        TextColumn("• eta"),
+        TimeRemainingColumn(),
+        console=console,
+    )
+    with progress:
+        task = progress.add_task("send", total=len(queue))
+        for i, c in enumerate(queue, 1):
+            subject, body = render(c, template, sender)
+            try:
+                msg = mailer.build(c.email, subject, body,
+                                   sender.get("name", ""), sender["email"],
+                                   attachments)
+                mailer.send(msg, retries=retries)
+                append_log(log, c.email, "sent", subject)
+                ok += 1
+                progress.console.print(f"  [green]✓[/] {c.email}",
+                                       highlight=False)
+            except Exception as e:
+                append_log(log, c.email, "failed", str(e))
+                fail += 1
+                progress.console.print(f"  [red]✗[/] {c.email} [red]({e})[/]",
+                                       highlight=False)
+            progress.advance(task)
+            if i < len(queue):
+                time.sleep(delay)
 
-    print(f"\nDone. sent={ok} failed={fail}. Log: {log}")
+    color = "green" if fail == 0 else "red"
+    console.print(Panel(
+        f"[bold green]sent={ok}[/]   [bold red]failed={fail}[/]   "
+        f"[yellow]skipped={skipped}[/]\nLog: [cyan]{log}[/]",
+        title="Done", border_style=color))
     return 0 if fail == 0 else 2
 
 

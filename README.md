@@ -57,6 +57,14 @@ python main.py send --dry-run     # writes output/preview/*.txt
 python main.py send
 ```
 
+### Terminal UI
+
+Output is rendered with [`rich`](https://github.com/Textualize/rich):
+- `extract` shows a banner, per-file `✓/✗` status, and a table of the
+  extracted contacts (email / civility / name / company / role / source).
+- `send` shows a summary panel, a **live progress bar** (count, elapsed, ETA)
+  with green `✓` / red `✗` per recipient, and a final result panel.
+
 `send` is **resumable**: successful sends are logged to `output/send_log.csv`
 and skipped on re-run, so a crash mid-batch never double-emails anyone.
 Rate limiting (`sending.delay_seconds`) and a `daily_limit` keep you under

@@ -4,3 +4,4 @@ pdfplumber
 rapidfuzz
 python-dotenv
 pyyaml
+rich
