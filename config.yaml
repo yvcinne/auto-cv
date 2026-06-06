@@ -1,0 +1,29 @@
+# Non-secret configuration. Secrets (SMTP password) live in .env
+
+paths:
+  input_dir: data           # drop .csv / .xlsx / .pdf files here
+  contacts_csv: output/contacts.csv
+  send_log: output/send_log.csv
+  preview_dir: output/preview
+  template: templates/email_fr.txt
+  attachments:
+    - attachments/CV.pdf
+
+sender:
+  name: "Prénom Nom"
+  email: "vous@gmail.com"
+  phone: "+33 6 00 00 00 00"
+  default_role: "Développeur"        # used when a contact has no role
+  default_subject: "Candidature"
+
+smtp:
+  host: smtp.gmail.com
+  port: 465
+  use_ssl: true
+  user: "vous@gmail.com"
+  # password comes from the SMTP_PASSWORD environment variable (.env)
+
+sending:
+  delay_seconds: 15          # pause between emails (anti-spam)
+  daily_limit: 400           # stay under Gmail's ~500/day cap
+  retries: 2

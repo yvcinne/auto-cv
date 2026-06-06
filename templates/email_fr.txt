@@ -1,0 +1,20 @@
+Objet : Candidature au poste de $role — $sender_name
+
+$greeting,
+
+Actuellement à la recherche d'une nouvelle opportunité professionnelle, je
+me permets de vous adresser ma candidature au poste de $role au sein de
+votre entreprise.
+
+Vous trouverez ci-joint mon curriculum vitae détaillant mon parcours et mes
+compétences. Je serais ravi(e) de pouvoir échanger avec vous afin de vous
+présenter ma motivation et la valeur que je pourrais apporter à vos équipes.
+
+Je me tiens à votre entière disposition pour un éventuel entretien.
+
+Dans l'attente de votre retour, je vous prie d'agréer, $greeting,
+l'expression de mes salutations distinguées.
+
+$sender_name
+$sender_email
+$sender_phone

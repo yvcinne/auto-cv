@@ -1,0 +1,6 @@
+pandas
+openpyxl
+pdfplumber
+rapidfuzz
+python-dotenv
+pyyaml
